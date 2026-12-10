@@ -3,7 +3,14 @@
 /* =====================================================
    AI UNIVERSE
    CENTRAL BRAIN
-   Version 1.5.0
+   Version 2.0.0
+
+   CENTRAL REQUEST PROCESSING SYSTEM
+===================================================== */
+
+
+/* =====================================================
+   1. IMPORT MODULES
 ===================================================== */
 
 const { analyzeTasks } = require("./router");
@@ -16,16 +23,20 @@ const reasoning = require("./reasoning");
 
 const learning = require("./learning");
 
+const answerEngine = require("./answerEngine");
+
+const mathCore = require("./mathCore");
+
 
 /* =====================================================
-   1. CORE CONFIGURATION
+   2. CORE CONFIGURATION
 ===================================================== */
 
 const CORE = {
 
     name: "AI UNIVERSE",
 
-    version: "1.5.0",
+    version: "2.0.0",
 
     architecture: "Unified Intelligence",
 
@@ -37,13 +48,17 @@ const CORE = {
 
     reasoningConnected: true,
 
-    learningConnected: true
+    learningConnected: true,
+
+    answerEngineConnected: true,
+
+    mathCoreConnected: true
 
 };
 
 
 /* =====================================================
-   2. CAPABILITIES
+   3. CAPABILITIES
 ===================================================== */
 
 const capabilities = {
@@ -60,13 +75,15 @@ const capabilities = {
 
     document: "Xử lý tài liệu",
 
-    media: "Đa phương tiện"
+    media: "Đa phương tiện",
+
+    arithmetic: "Tính toán số học"
 
 };
 
 
 /* =====================================================
-   3. MESSAGE VALIDATION
+   4. MESSAGE VALIDATION
 ===================================================== */
 
 function normalizeMessage(message) {
@@ -97,7 +114,7 @@ function normalizeMessage(message) {
 
 
 /* =====================================================
-   4. REQUEST ANALYSIS
+   5. REQUEST ANALYSIS
 ===================================================== */
 
 function analyzeRequest(message, mode) {
@@ -128,7 +145,7 @@ function analyzeRequest(message, mode) {
 
 
 /* =====================================================
-   5. MEMORY RETRIEVAL
+   6. MEMORY RETRIEVAL
 ===================================================== */
 
 function retrieveMemory(conversationId) {
@@ -151,7 +168,7 @@ function retrieveMemory(conversationId) {
 
 
 /* =====================================================
-   6. KNOWLEDGE RETRIEVAL
+   7. KNOWLEDGE RETRIEVAL
 ===================================================== */
 
 function retrieveKnowledge(message, analysis) {
@@ -190,7 +207,7 @@ function retrieveKnowledge(message, analysis) {
 
 
 /* =====================================================
-   7. REASONING
+   8. REASONING
 ===================================================== */
 
 function processReasoning(message, analysis) {
@@ -204,7 +221,9 @@ function processReasoning(message, analysis) {
     });
 
     const validation = reasoning.validateReasoningPlan(
+
         plan
+
     );
 
     return {
@@ -214,7 +233,9 @@ function processReasoning(message, analysis) {
         validation,
 
         status: validation.valid
+
             ? "ready"
+
             : "invalid"
 
     };
@@ -223,7 +244,7 @@ function processReasoning(message, analysis) {
 
 
 /* =====================================================
-   8. EXECUTION PLAN
+   9. EXECUTION PLAN
 ===================================================== */
 
 function createExecutionPlan({
@@ -256,14 +277,20 @@ function createExecutionPlan({
 
             "Kiểm tra kế hoạch",
 
-            "Chuẩn bị phản hồi"
+            "Chọn Answer Engine",
+
+            "Tạo phản hồi",
+
+            "Lưu kết quả"
 
         ],
 
         primaryTask: analysis.primaryTask,
 
         selectedCapabilities: analysis.capabilities.map(
+
             item => item.name
+
         ),
 
         memoryResults: memoryContext.length,
@@ -276,7 +303,7 @@ function createExecutionPlan({
 
         isMultiDomain: analysis.isMultiDomain,
 
-        status: "waiting_for_model"
+        status: "processing"
 
     };
 
@@ -284,116 +311,99 @@ function createExecutionPlan({
 
 
 /* =====================================================
-   9. OFFLINE RESPONSE
+   10. UNIFIED ANSWER GENERATION
 ===================================================== */
 
-function createOfflineResponse({
+function generateUnifiedAnswer(message, analysis) {
 
-    analysis,
+    /*
+       Giai đoạn 1:
+       Chuyển yêu cầu tới Answer Engine.
+    */
 
-    executionPlan,
+    const answerResult = answerEngine.generateAnswer(
 
-    knowledgeContext,
+        message
 
-    reasoningContext
-
-}) {
-
-    const domains = analysis.capabilities.length
-
-        ? analysis.capabilities.map((item, index) => {
-
-            return `${index + 1}. ${item.name}`;
-
-        }).join("\n")
-
-        : "Trí tuệ tổng quát";
+    );
 
 
-    const knowledgeResults = knowledgeContext.length
+    /*
+       Giai đoạn 2:
+       Nếu là phép tính cơ bản,
+       trả về kết quả thực tế.
+    */
 
-        ? knowledgeContext.map((item, index) => {
+    if (answerResult.success) {
 
-            return `${index + 1}. ${item.title}`;
+        return {
 
-        }).join("\n")
+            success: true,
 
-        : "Chưa tìm thấy tri thức phù hợp.";
+            engine: "Answer Engine",
+
+            type: answerResult.type,
+
+            answer: answerResult.answer,
+
+            details: answerResult.details,
+
+            data: answerResult.result
+
+        };
+
+    }
 
 
-    const reasoningTasks = reasoningContext.plan.tasks.map(
-        (task, index) => {
+    /*
+       Giai đoạn 3:
+       Chưa có mô hình AI bên ngoài.
+       Không tự tạo câu trả lời giả.
+    */
 
-            return `${index + 1}. ${task.name}`;
+    return {
 
-        }
-    ).join("\n");
+        success: false,
 
+        engine: "Central Brain",
 
-    return [
+        type: "model_required",
 
-        "AI UNIVERSE ĐÃ TIẾP NHẬN YÊU CẦU.",
+        answer: [
 
-        "",
+            "AI UNIVERSE đã tiếp nhận yêu cầu.",
 
-        "1. PHÂN TÍCH LĨNH VỰC",
+            "",
 
-        domains,
+            "Hệ thống đã hoàn thành bước phân tích.",
 
-        "",
+            "Tuy nhiên, yêu cầu này chưa nằm trong",
 
-        "2. TRUY XUẤT TRI THỨC",
+            "phạm vi xử lý ngoại tuyến hiện tại.",
 
-        knowledgeResults,
+            "",
 
-        "",
+            "AI Model: Not connected.",
 
-        "3. REASONING ENGINE",
+            "",
 
-        "Loại suy luận: " +
-        reasoningContext.plan.reasoningTypeName,
+            "Cần kết nối mô hình AI thực tế",
 
-        reasoningTasks,
+            "để xử lý yêu cầu tổng quát."
 
-        "",
+        ].join("\n"),
 
-        "4. KIỂM TRA KẾ HOẠCH",
+        error: answerResult.error,
 
-        "Trạng thái: " +
+        detectedTask: analysis.primaryTask
 
-        (
-            reasoningContext.validation.valid
-                ? "Hợp lệ"
-                : "Cần kiểm tra"
-        ),
-
-        "",
-
-        "5. HỆ THỐNG ĐANG HOẠT ĐỘNG",
-
-        "Memory: Connected",
-
-        "Knowledge: Connected",
-
-        "Reasoning: Connected",
-
-        "Learning: Connected",
-
-        "AI Model: Not connected",
-
-        "",
-
-        "Bộ não đã hoàn thành quá trình phân tích.",
-
-        "Chưa có mô hình AI thực tế để tạo câu trả lời hoàn chỉnh."
-
-    ].join("\n");
+    };
 
 }
 
 
 /* =====================================================
-   10. MAIN PROCESS
+   11. MAIN PROCESS
 ===================================================== */
 
 async function processRequest({
@@ -404,10 +414,14 @@ async function processRequest({
 
     conversationId = null
 
-}) {
+} = {}) {
 
     const cleanMessage = normalizeMessage(message);
 
+
+    /*
+       Tạo hoặc khôi phục cuộc trò chuyện.
+    */
 
     let activeConversationId = conversationId;
 
@@ -425,7 +439,9 @@ async function processRequest({
     }
 
 
-    // Lưu câu hỏi
+    /*
+       Lưu câu hỏi.
+    */
 
     memory.addMessage(
 
@@ -438,7 +454,9 @@ async function processRequest({
     );
 
 
-    // Phân tích yêu cầu
+    /*
+       Phân tích yêu cầu.
+    */
 
     const analysis = analyzeRequest(
 
@@ -449,7 +467,9 @@ async function processRequest({
     );
 
 
-    // Truy xuất bộ nhớ
+    /*
+       Truy xuất bộ nhớ.
+    */
 
     const memoryContext = retrieveMemory(
 
@@ -458,7 +478,9 @@ async function processRequest({
     );
 
 
-    // Truy xuất tri thức
+    /*
+       Truy xuất tri thức.
+    */
 
     const knowledgeContext = retrieveKnowledge(
 
@@ -469,7 +491,9 @@ async function processRequest({
     );
 
 
-    // Suy luận
+    /*
+       Suy luận.
+    */
 
     const reasoningContext = processReasoning(
 
@@ -480,7 +504,9 @@ async function processRequest({
     );
 
 
-    // Lập kế hoạch
+    /*
+       Lập kế hoạch.
+    */
 
     const executionPlan = createExecutionPlan({
 
@@ -495,22 +521,25 @@ async function processRequest({
     });
 
 
-    // Phản hồi ngoại tuyến
+    /*
+       Tạo câu trả lời.
+    */
 
-    const response = createOfflineResponse({
+    const answerResult = generateUnifiedAnswer(
 
-        analysis,
+        cleanMessage,
 
-        executionPlan,
+        analysis
 
-        knowledgeContext,
-
-        reasoningContext
-
-    });
+    );
 
 
-    // Lưu phản hồi
+    const response = answerResult.answer;
+
+
+    /*
+       Lưu phản hồi.
+    */
 
     memory.addMessage(
 
@@ -522,6 +551,10 @@ async function processRequest({
 
     );
 
+
+    /*
+       Trả dữ liệu.
+    */
 
     return {
 
@@ -543,6 +576,24 @@ async function processRequest({
 
         reasoning: reasoningContext,
 
+        answerEngine: {
+
+            success: answerResult.success,
+
+            engine: answerResult.engine,
+
+            type: answerResult.type
+
+        },
+
+        math: {
+
+            connected: CORE.mathCoreConnected,
+
+            status: mathCore.getMathStatus()
+
+        },
+
         response,
 
         connected: CORE.providerConnected,
@@ -559,7 +610,9 @@ async function processRequest({
 
             reasoningConnected: true,
 
-            learningConnected: true
+            learningConnected: true,
+
+            answerEngineConnected: true
 
         },
 
@@ -571,7 +624,7 @@ async function processRequest({
 
 
 /* =====================================================
-   11. FEEDBACK MANAGEMENT
+   12. FEEDBACK MANAGEMENT
 ===================================================== */
 
 function submitFeedback(data) {
@@ -582,7 +635,7 @@ function submitFeedback(data) {
 
 
 /* =====================================================
-   12. LEARNING MANAGEMENT
+   13. LEARNING MANAGEMENT
 ===================================================== */
 
 function submitLearning(data) {
@@ -608,7 +661,7 @@ function reviewLearning(id, decision, reviewer) {
 
 
 /* =====================================================
-   13. CORE STATUS
+   14. CORE STATUS
 ===================================================== */
 
 function getCoreStatus() {
@@ -633,7 +686,11 @@ function getCoreStatus() {
 
         reasoning: reasoning.getReasoningStatus(),
 
-        learning: learning.getLearningStatus()
+        learning: learning.getLearningStatus(),
+
+        answerEngine: answerEngine.getAnswerEngineStatus(),
+
+        math: mathCore.getMathStatus()
 
     };
 
@@ -641,7 +698,7 @@ function getCoreStatus() {
 
 
 /* =====================================================
-   14. EXPORT
+   15. EXPORT
 ===================================================== */
 
 module.exports = {
