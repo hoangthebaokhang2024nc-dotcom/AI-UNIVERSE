@@ -2,80 +2,112 @@
 
 /* =====================================================
    AI UNIVERSE
-   KNOWLEDGE SYSTEM
-   Version 1.0.0
+   KNOWLEDGE ENGINE MAX
+   Version 3.0.0
 ===================================================== */
+
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
 
 
 /* =====================================================
    1. CONFIGURATION
 ===================================================== */
 
-const CONFIG = {
+const CONFIG = Object.freeze({
+
+    version: "3.0.0",
+
     maxKnowledge: 10000,
+
     maxTitleLength: 300,
+
     maxContentLength: 20000,
-    maxResults: 20
-};
+
+    maxSourceLength: 500,
+
+    maxTags: 30,
+
+    maxTagLength: 100,
+
+    maxResults: 100,
+
+    defaultResults: 20,
+
+    maxImportSize: 5000,
+
+    maxHistory: 50,
+
+    maxMetadataKeys: 30,
+
+    storageFile:
+        process.env.KNOWLEDGE_FILE_PATH ||
+        path.join(__dirname, "data", "knowledge.json")
+
+});
 
 
 /* =====================================================
-   2. KNOWLEDGE DATABASE
+   2. CATEGORIES
 ===================================================== */
 
-// Phiên bản đầu sử dụng RAM.
-// Sau này sẽ nâng cấp lên cơ sở dữ liệu lâu dài.
+const CATEGORIES = Object.freeze({
+
+    general: "Kiến thức tổng hợp",
+
+    reasoning: "Toán học và suy luận",
+
+    writing: "Viết và ngôn ngữ",
+
+    coding: "Lập trình",
+
+    research: "Nghiên cứu",
+
+    document: "Tài liệu",
+
+    media: "Nội dung đa phương tiện"
+
+});
+
+
+/* =====================================================
+   3. DATABASE
+===================================================== */
 
 const knowledgeStore = new Map();
 
+let storageAvailable = true;
+
+let lastStorageError = null;
+
 
 /* =====================================================
-   3. KNOWLEDGE CATEGORIES
+   4. UTILITIES
 ===================================================== */
 
-const categories = {
+function generateId() {
 
-    general: {
-        name: "Tri thức tổng quát",
-        description: "Kiến thức tổng hợp thuộc nhiều lĩnh vực."
-    },
+    return (
+        "KNW-" +
+        Date.now().toString(36) +
+        "-" +
+        crypto.randomBytes(8).toString("hex")
+    );
 
-    reasoning: {
-        name: "Toán học và suy luận",
-        description: "Toán học, logic, tính toán và chứng minh."
-    },
+}
 
-    writing: {
-        name: "Văn học và ngôn ngữ",
-        description: "Văn học, ngôn ngữ, sáng tác và phân tích."
-    },
 
-    coding: {
-        name: "Lập trình và công nghệ",
-        description: "Lập trình, thuật toán, phần mềm và công nghệ."
-    },
+function cloneData(data) {
 
-    research: {
-        name: "Nghiên cứu khoa học",
-        description: "Nghiên cứu, phân tích và tổng hợp thông tin."
-    },
-
-    document: {
-        name: "Tri thức tài liệu",
-        description: "Kiến thức được trích xuất từ tài liệu."
-    },
-
-    media: {
-        name: "Đa phương tiện",
-        description: "Hình ảnh, âm thanh, video và thiết kế."
+    if (data === undefined || data === null) {
+        return data;
     }
 
-};
+    return JSON.parse(JSON.stringify(data));
 
+}
 
-/* =====================================================
-   4. TEXT NORMALIZATION
-===================================================== */
 
 function normalizeText(value) {
 
@@ -87,248 +119,660 @@ function normalizeText(value) {
 }
 
 
-/* =====================================================
-   5. VALIDATE KNOWLEDGE
-===================================================== */
+function cleanText(value, maxLength) {
 
-function validateKnowledge(data) {
-
-    if (!data || typeof data !== "object") {
-        throw new Error("Dữ liệu tri thức không hợp lệ.");
+    if (typeof value !== "string") {
+        return "";
     }
 
-    if (
-        typeof data.title !== "string" ||
-        !data.title.trim()
-    ) {
-        throw new Error("Tiêu đề tri thức không được để trống.");
+    return value
+        .normalize("NFC")
+        .trim()
+        .slice(0, maxLength);
+
+}
+
+
+function cleanDate(value) {
+
+    if (typeof value !== "string") {
+        return new Date().toISOString();
     }
 
-    if (
-        typeof data.content !== "string" ||
-        !data.content.trim()
-    ) {
-        throw new Error("Nội dung tri thức không được để trống.");
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return new Date().toISOString();
     }
 
-    if (data.title.length > CONFIG.maxTitleLength) {
-        throw new Error("Tiêu đề vượt quá giới hạn.");
+    return date.toISOString();
+
+}
+
+
+function cleanTags(tags) {
+
+    if (!Array.isArray(tags)) {
+        return [];
     }
 
-    if (data.content.length > CONFIG.maxContentLength) {
-        throw new Error("Nội dung vượt quá giới hạn.");
-    }
+    return [
 
-    const category = data.category || "general";
+        ...new Set(
 
-    if (!categories[category]) {
-        throw new Error("Danh mục tri thức không tồn tại.");
-    }
+            tags
 
-    return {
-        title: data.title.trim(),
-        content: data.content.trim(),
-        category,
-        tags: Array.isArray(data.tags)
-            ? data.tags
                 .filter(tag => typeof tag === "string")
-                .map(tag => tag.trim())
+
+                .map(tag => cleanText(
+                    tag,
+                    CONFIG.maxTagLength
+                ))
+
                 .filter(Boolean)
-                .slice(0, 30)
-            : [],
-        source: typeof data.source === "string"
-            ? data.source.trim().slice(0, 500)
-            : ""
-    };
+
+        )
+
+    ].slice(0, CONFIG.maxTags);
 
 }
 
 
-/* =====================================================
-   6. CREATE KNOWLEDGE
-===================================================== */
+function cleanMetadata(metadata) {
 
-function addKnowledge(data) {
-
-    if (knowledgeStore.size >= CONFIG.maxKnowledge) {
-        throw new Error("Kho tri thức đã đạt giới hạn.");
+    if (
+        !metadata ||
+        typeof metadata !== "object" ||
+        Array.isArray(metadata)
+    ) {
+        return {};
     }
 
-    const clean = validateKnowledge(data);
+    const result = {};
 
-    const id =
-        "KN-" +
-        Date.now().toString(36) +
-        "-" +
-        Math.random().toString(36).substring(2, 8);
+    for (
+        const key of Object.keys(metadata)
+            .slice(0, CONFIG.maxMetadataKeys)
+    ) {
 
-    const knowledge = {
+        if (
+            typeof key !== "string" ||
+            key.length > 100
+        ) {
+            continue;
+        }
 
-        id,
+        const value = metadata[key];
 
-        title: clean.title,
+        if (
+            value === null ||
+            typeof value === "string" ||
+            typeof value === "boolean" ||
+            (
+                typeof value === "number" &&
+                Number.isFinite(value)
+            )
+        ) {
 
-        content: clean.content,
+            result[key] = value;
 
-        category: clean.category,
+        }
 
-        categoryName: categories[clean.category].name,
-
-        tags: clean.tags,
-
-        source: clean.source,
-
-        createdAt: new Date().toISOString(),
-
-        updatedAt: new Date().toISOString()
-
-    };
-
-    knowledgeStore.set(id, knowledge);
-
-    return knowledge;
-
-}
-
-
-/* =====================================================
-   7. GET KNOWLEDGE
-===================================================== */
-
-function getKnowledge(id) {
-
-    return knowledgeStore.get(id) || null;
-
-}
-
-
-/* =====================================================
-   8. UPDATE KNOWLEDGE
-===================================================== */
-
-function updateKnowledge(id, newData) {
-
-    const oldKnowledge = getKnowledge(id);
-
-    if (!oldKnowledge) {
-        throw new Error("Không tìm thấy tri thức.");
     }
 
-    const clean = validateKnowledge(newData);
+    return result;
 
-    const updated = {
+}
 
-        ...oldKnowledge,
 
-        title: clean.title,
+function cleanCategory(category) {
 
-        content: clean.content,
+    const value = cleanText(
+        category || "general",
+        100
+    ).toLowerCase();
 
-        category: clean.category,
-
-        categoryName: categories[clean.category].name,
-
-        tags: clean.tags,
-
-        source: clean.source,
-
-        updatedAt: new Date().toISOString()
-
-    };
-
-    knowledgeStore.set(id, updated);
-
-    return updated;
+    return Object.prototype.hasOwnProperty.call(
+        CATEGORIES,
+        value
+    )
+        ? value
+        : "general";
 
 }
 
 
 /* =====================================================
-   9. DELETE KNOWLEDGE
+   5. VALIDATION
 ===================================================== */
 
-function deleteKnowledge(id) {
+function validateKnowledge(input) {
 
-    return knowledgeStore.delete(id);
+    if (
+        !input ||
+        typeof input !== "object" ||
+        Array.isArray(input)
+    ) {
 
-}
-
-
-/* =====================================================
-   10. LIST KNOWLEDGE
-===================================================== */
-
-function listKnowledge(options = {}) {
-
-    const category = options.category || null;
-
-    const limit = Math.min(
-        Math.max(Number(options.limit) || 50, 1),
-        CONFIG.maxResults
-    );
-
-    let results = Array.from(knowledgeStore.values());
-
-    if (category) {
-
-        results = results.filter(
-            item => item.category === category
+        throw new Error(
+            "Dữ liệu kiến thức không hợp lệ."
         );
 
     }
 
-    return results
-        .sort((a, b) => {
-            return new Date(b.updatedAt) -
-                new Date(a.updatedAt);
-        })
-        .slice(0, limit);
+    const title = cleanText(
+        input.title,
+        CONFIG.maxTitleLength
+    );
+
+    const content = cleanText(
+        input.content,
+        CONFIG.maxContentLength
+    );
+
+    if (!title) {
+
+        throw new Error(
+            "Tiêu đề kiến thức không được để trống."
+        );
+
+    }
+
+    if (!content) {
+
+        throw new Error(
+            "Nội dung kiến thức không được để trống."
+        );
+
+    }
+
+    return {
+
+        title,
+
+        content,
+
+        category: cleanCategory(input.category),
+
+        tags: cleanTags(input.tags),
+
+        source: cleanText(
+            input.source,
+            CONFIG.maxSourceLength
+        ),
+
+        metadata: cleanMetadata(input.metadata)
+
+    };
 
 }
 
 
 /* =====================================================
-   11. SEARCH SCORING
+   6. DUPLICATE DETECTION
 ===================================================== */
 
-function calculateRelevance(query, knowledge) {
+function normalizeForDuplicate(text) {
 
-    const normalizedQuery = normalizeText(query);
+    return normalizeText(text)
+        .replace(/[^\p{L}\p{N}\s]/gu, " ")
+        .replace(/\s+/g, " ")
+        .trim();
 
-    const words = normalizedQuery
+}
+
+
+function findDuplicate(input) {
+
+    const title = normalizeForDuplicate(input.title);
+
+    const content = normalizeForDuplicate(input.content);
+
+    for (const record of knowledgeStore.values()) {
+
+        if (record.category !== input.category) {
+            continue;
+        }
+
+        const existingTitle = normalizeForDuplicate(
+            record.title
+        );
+
+        const existingContent = normalizeForDuplicate(
+            record.content
+        );
+
+        if (
+            existingTitle === title &&
+            existingContent === content
+        ) {
+
+            return record;
+
+        }
+
+    }
+
+    return null;
+
+}
+
+
+/* =====================================================
+   7. ADD KNOWLEDGE
+===================================================== */
+
+function addKnowledge(input = {}) {
+
+    const data = validateKnowledge(input);
+
+    if (knowledgeStore.size >= CONFIG.maxKnowledge) {
+
+        throw new Error(
+            "Kho kiến thức đã đạt giới hạn."
+        );
+
+    }
+
+    const duplicate = findDuplicate(data);
+
+    if (duplicate) {
+
+        return {
+
+            ...cloneData(duplicate),
+
+            duplicate: true
+
+        };
+
+    }
+
+    const now = new Date().toISOString();
+
+    const record = {
+
+        id: generateId(),
+
+        ...data,
+
+        verified: Boolean(input.verified),
+
+        verificationStatus:
+            input.verified === true
+                ? "verified"
+                : "unverified",
+
+        version: 1,
+
+        history: [],
+
+        createdAt: now,
+
+        updatedAt: now
+
+    };
+
+    record.history.push({
+
+        action: "created",
+
+        timestamp: now,
+
+        version: 1
+
+    });
+
+    knowledgeStore.set(
+        record.id,
+        record
+    );
+
+    saveStorage();
+
+    return cloneData(record);
+
+}
+
+
+/* =====================================================
+   8. GET KNOWLEDGE
+===================================================== */
+
+function getKnowledge(id) {
+
+    const record = knowledgeStore.get(id);
+
+    return record
+        ? cloneData(record)
+        : null;
+
+}
+
+
+/* =====================================================
+   9. UPDATE KNOWLEDGE
+===================================================== */
+
+function updateKnowledge(id, updates = {}) {
+
+    const record = knowledgeStore.get(id);
+
+    if (!record) {
+
+        throw new Error(
+            "Không tìm thấy kiến thức."
+        );
+
+    }
+
+    if (
+        !updates ||
+        typeof updates !== "object" ||
+        Array.isArray(updates)
+    ) {
+
+        throw new Error(
+            "Dữ liệu cập nhật không hợp lệ."
+        );
+
+    }
+
+    const candidate = validateKnowledge({
+
+        title:
+            updates.title !== undefined
+                ? updates.title
+                : record.title,
+
+        content:
+            updates.content !== undefined
+                ? updates.content
+                : record.content,
+
+        category:
+            updates.category !== undefined
+                ? updates.category
+                : record.category,
+
+        tags:
+            updates.tags !== undefined
+                ? updates.tags
+                : record.tags,
+
+        source:
+            updates.source !== undefined
+                ? updates.source
+                : record.source,
+
+        metadata:
+            updates.metadata !== undefined
+                ? {
+                    ...record.metadata,
+                    ...cleanMetadata(updates.metadata)
+                }
+                : record.metadata
+
+    });
+
+    const duplicate = findDuplicate(candidate);
+
+    if (
+        duplicate &&
+        duplicate.id !== id
+    ) {
+
+        throw new Error(
+            "Nội dung cập nhật trùng với kiến thức đã tồn tại."
+        );
+
+    }
+
+    const changed =
+        JSON.stringify({
+
+            title: record.title,
+
+            content: record.content,
+
+            category: record.category,
+
+            tags: record.tags,
+
+            source: record.source,
+
+            metadata: record.metadata
+
+        }) !== JSON.stringify(candidate);
+
+    if (!changed) {
+        return cloneData(record);
+    }
+
+    Object.assign(record, candidate);
+
+    record.version++;
+
+    record.updatedAt = new Date().toISOString();
+
+    record.history.push({
+
+        action: "updated",
+
+        timestamp: record.updatedAt,
+
+        version: record.version
+
+    });
+
+    if (record.history.length > CONFIG.maxHistory) {
+
+        record.history =
+            record.history.slice(-CONFIG.maxHistory);
+
+    }
+
+    saveStorage();
+
+    return cloneData(record);
+
+}
+
+
+/* =====================================================
+   10. DELETE KNOWLEDGE
+===================================================== */
+
+function deleteKnowledge(id) {
+
+    const deleted = knowledgeStore.delete(id);
+
+    if (deleted) {
+        saveStorage();
+    }
+
+    return deleted;
+
+}
+
+
+/* =====================================================
+   11. LIST KNOWLEDGE
+===================================================== */
+
+function listKnowledge(options = {}) {
+
+    const limit = Math.min(
+
+        Math.max(
+            Number(options.limit) || CONFIG.defaultResults,
+            1
+        ),
+
+        CONFIG.maxResults
+
+    );
+
+    const offset = Math.max(
+        Math.floor(Number(options.offset) || 0),
+        0
+    );
+
+    let results = Array.from(
+        knowledgeStore.values()
+    );
+
+    if (options.category) {
+
+        const category = cleanText(
+            options.category,
+            100
+        ).toLowerCase();
+
+        results = results.filter(
+            record => record.category === category
+        );
+
+    }
+
+    if (options.tag) {
+
+        const tag = normalizeText(options.tag);
+
+        results = results.filter(
+            record => record.tags.some(
+                item => normalizeText(item) === tag
+            )
+        );
+
+    }
+
+    if (options.source) {
+
+        const source = normalizeText(options.source);
+
+        results = results.filter(
+            record => normalizeText(record.source).includes(source)
+        );
+
+    }
+
+    if (options.verified !== undefined) {
+
+        const verified = options.verified === true ||
+            options.verified === "true";
+
+        results = results.filter(
+            record => record.verified === verified
+        );
+
+    }
+
+    if (options.search) {
+
+        const query = normalizeText(options.search);
+
+        results = results.filter(record => {
+
+            return (
+
+                normalizeText(record.title).includes(query) ||
+
+                normalizeText(record.content).includes(query) ||
+
+                record.tags.some(tag =>
+                    normalizeText(tag).includes(query)
+                )
+
+            );
+
+        });
+
+    }
+
+    results.sort((a, b) => {
+
+        return new Date(b.updatedAt) -
+            new Date(a.updatedAt);
+
+    });
+
+    return results
+        .slice(offset, offset + limit)
+        .map(cloneData);
+
+}
+
+
+/* =====================================================
+   12. SEARCH ENGINE
+===================================================== */
+
+function tokenize(text) {
+
+    return normalizeText(text)
+
+        .replace(/[^\p{L}\p{N}\s]/gu, " ")
+
         .split(/\s+/)
+
         .filter(word => word.length > 1);
 
-    if (words.length === 0) return 0;
+}
 
-    const title = normalizeText(knowledge.title);
 
-    const content = normalizeText(knowledge.content);
+function calculateRelevance(query, record) {
 
-    const tags = normalizeText(
-        knowledge.tags.join(" ")
-    );
+    const queryWords = [
+        ...new Set(tokenize(query))
+    ];
+
+    if (!queryWords.length) {
+        return 0;
+    }
+
+    const title = normalizeText(record.title);
+
+    const content = normalizeText(record.content);
+
+    const tags = record.tags.map(normalizeText);
+
+    const source = normalizeText(record.source);
 
     let score = 0;
 
-    for (const word of words) {
+    const normalizedQuery = normalizeText(query);
+
+    if (title.includes(normalizedQuery)) {
+        score += 15;
+    }
+
+    if (content.includes(normalizedQuery)) {
+        score += 8;
+    }
+
+    for (const word of queryWords) {
 
         if (title.includes(word)) {
             score += 5;
         }
 
-        if (tags.includes(word)) {
+        if (content.includes(word)) {
+            score += 2;
+        }
+
+        if (tags.some(tag => tag.includes(word))) {
             score += 4;
         }
 
-        if (content.includes(word)) {
+        if (source.includes(word)) {
             score += 1;
         }
 
     }
 
-    if (title.includes(normalizedQuery)) {
-        score += 10;
+    if (record.verified) {
+        score += 2;
     }
 
     return score;
@@ -336,49 +780,77 @@ function calculateRelevance(query, knowledge) {
 }
 
 
-/* =====================================================
-   12. SEARCH KNOWLEDGE
-===================================================== */
-
 function searchKnowledge(query, options = {}) {
 
     if (
         typeof query !== "string" ||
         !query.trim()
     ) {
+
         return [];
+
     }
 
-    const category = options.category || null;
-
     const limit = Math.min(
-        Math.max(Number(options.limit) || 10, 1),
+
+        Math.max(
+            Number(options.limit) || CONFIG.defaultResults,
+            1
+        ),
+
         CONFIG.maxResults
+
     );
 
-    let results = Array.from(knowledgeStore.values());
+    const results = [];
 
-    if (category && categories[category]) {
+    for (const record of knowledgeStore.values()) {
 
-        results = results.filter(
-            item => item.category === category
+        if (
+            options.category &&
+            record.category !== options.category
+        ) {
+            continue;
+        }
+
+        if (
+            options.verified === true &&
+            !record.verified
+        ) {
+            continue;
+        }
+
+        const relevance = calculateRelevance(
+            query,
+            record
         );
+
+        if (relevance <= 0) {
+            continue;
+        }
+
+        results.push({
+
+            ...cloneData(record),
+
+            relevance
+
+        });
 
     }
 
     return results
 
-        .map(item => ({
+        .sort((a, b) => {
 
-            ...item,
+            if (b.relevance !== a.relevance) {
+                return b.relevance - a.relevance;
+            }
 
-            relevance: calculateRelevance(query, item)
+            return new Date(b.updatedAt) -
+                new Date(a.updatedAt);
 
-        }))
-
-        .filter(item => item.relevance > 0)
-
-        .sort((a, b) => b.relevance - a.relevance)
+        })
 
         .slice(0, limit);
 
@@ -386,42 +858,160 @@ function searchKnowledge(query, options = {}) {
 
 
 /* =====================================================
-   13. KNOWLEDGE STATISTICS
+   13. VERIFY KNOWLEDGE
+===================================================== */
+
+function verifyKnowledge(id, reviewer = "system") {
+
+    const record = knowledgeStore.get(id);
+
+    if (!record) {
+
+        throw new Error(
+            "Không tìm thấy kiến thức."
+        );
+
+    }
+
+    record.verified = true;
+
+    record.verificationStatus = "verified";
+
+    record.metadata = {
+
+        ...record.metadata,
+
+        verifiedBy: cleanText(reviewer, 100),
+
+        verifiedAt: new Date().toISOString()
+
+    };
+
+    record.updatedAt = new Date().toISOString();
+
+    record.history.push({
+
+        action: "verified",
+
+        reviewer: cleanText(reviewer, 100),
+
+        timestamp: record.updatedAt,
+
+        version: record.version
+
+    });
+
+    if (record.history.length > CONFIG.maxHistory) {
+
+        record.history =
+            record.history.slice(-CONFIG.maxHistory);
+
+    }
+
+    saveStorage();
+
+    return cloneData(record);
+
+}
+
+
+/* =====================================================
+   14. UNVERIFY KNOWLEDGE
+===================================================== */
+
+function unverifyKnowledge(id, reviewer = "system") {
+
+    const record = knowledgeStore.get(id);
+
+    if (!record) {
+        return null;
+    }
+
+    record.verified = false;
+
+    record.verificationStatus = "unverified";
+
+    record.metadata = {
+
+        ...record.metadata,
+
+        verificationRevokedBy: cleanText(reviewer, 100),
+
+        verificationRevokedAt: new Date().toISOString()
+
+    };
+
+    record.updatedAt = new Date().toISOString();
+
+    record.history.push({
+
+        action: "verification_revoked",
+
+        reviewer: cleanText(reviewer, 100),
+
+        timestamp: record.updatedAt,
+
+        version: record.version
+
+    });
+
+    if (record.history.length > CONFIG.maxHistory) {
+
+        record.history =
+            record.history.slice(-CONFIG.maxHistory);
+
+    }
+
+    saveStorage();
+
+    return cloneData(record);
+
+}
+
+
+/* =====================================================
+   15. KNOWLEDGE STATISTICS
 ===================================================== */
 
 function getKnowledgeStats() {
 
-    const total = knowledgeStore.size;
+    const records = Array.from(
+        knowledgeStore.values()
+    );
 
-    const categoryStats = {};
+    const categories = {};
 
-    for (const category in categories) {
+    for (const category of Object.keys(CATEGORIES)) {
 
-        categoryStats[category] = {
-
-            name: categories[category].name,
-
-            count: 0
-
-        };
-
-    }
-
-    for (const item of knowledgeStore.values()) {
-
-        categoryStats[item.category].count++;
+        categories[category] = records.filter(
+            record => record.category === category
+        ).length;
 
     }
 
     return {
 
-        totalKnowledge: total,
+        total: records.length,
 
-        maximumKnowledge: CONFIG.maxKnowledge,
+        verified: records.filter(
+            record => record.verified
+        ).length,
 
-        categories: categoryStats,
+        unverified: records.filter(
+            record => !record.verified
+        ).length,
 
-        status: "online"
+        categories,
+
+        totalTags: new Set(
+            records.flatMap(record => record.tags)
+        ).size,
+
+        totalCharacters: records.reduce(
+            (sum, record) =>
+                sum + record.content.length,
+            0
+        )
 
     };
 
@@ -429,12 +1019,178 @@ function getKnowledgeStats() {
 
 
 /* =====================================================
-   14. CLEAR KNOWLEDGE
+   16. EXPORT KNOWLEDGE
+===================================================== */
+
+function exportKnowledge() {
+
+    const records = Array.from(
+        knowledgeStore.values()
+    ).map(cloneData);
+
+    return {
+
+        system: "AI UNIVERSE KNOWLEDGE ENGINE",
+
+        version: CONFIG.version,
+
+        exportedAt: new Date().toISOString(),
+
+        total: records.length,
+
+        knowledge: records
+
+    };
+
+}
+
+
+/* =====================================================
+   17. IMPORT KNOWLEDGE
+===================================================== */
+
+function importKnowledge(data) {
+
+    if (
+        !data ||
+        !Array.isArray(data.knowledge)
+    ) {
+
+        throw new Error(
+            "Dữ liệu nhập Knowledge không hợp lệ."
+        );
+
+    }
+
+    if (
+        data.knowledge.length >
+        CONFIG.maxImportSize
+    ) {
+
+        throw new Error(
+            "Dữ liệu nhập vượt giới hạn."
+        );
+
+    }
+
+    const imported = [];
+
+    const errors = [];
+
+    for (
+        let index = 0;
+        index < data.knowledge.length;
+        index++
+    ) {
+
+        try {
+
+            if (
+                knowledgeStore.size >=
+                CONFIG.maxKnowledge
+            ) {
+
+                throw new Error(
+                    "Kho kiến thức đã đạt giới hạn."
+                );
+
+            }
+
+            const input = data.knowledge[index];
+
+            const validated = validateKnowledge(input);
+
+            const duplicate = findDuplicate(validated);
+
+            if (duplicate) {
+
+                throw new Error(
+                    "Kiến thức đã tồn tại."
+                );
+
+            }
+
+            const now = new Date().toISOString();
+
+            const record = {
+
+                id: generateId(),
+
+                ...validated,
+
+                verified: input.verified === true,
+
+                verificationStatus:
+                    input.verified === true
+                        ? "verified"
+                        : "unverified",
+
+                version: Math.max(
+                    1,
+                    Number(input.version) || 1
+                ),
+
+                history: Array.isArray(input.history)
+                    ? input.history.slice(-CONFIG.maxHistory)
+                    : [],
+
+                createdAt: cleanDate(input.createdAt),
+
+                updatedAt: cleanDate(input.updatedAt)
+
+            };
+
+            knowledgeStore.set(
+                record.id,
+                record
+            );
+
+            imported.push(record.id);
+
+        }
+
+        catch (error) {
+
+            errors.push({
+
+                index,
+
+                message: error.message
+
+            });
+
+        }
+
+    }
+
+    saveStorage();
+
+    return {
+
+        success: errors.length === 0,
+
+        imported: imported.length,
+
+        failed: errors.length,
+
+        ids: imported,
+
+        errors
+
+    };
+
+}
+
+
+/* =====================================================
+   18. CLEAR KNOWLEDGE
 ===================================================== */
 
 function clearKnowledge() {
 
     knowledgeStore.clear();
+
+    saveStorage();
 
     return true;
 
@@ -442,12 +1198,305 @@ function clearKnowledge() {
 
 
 /* =====================================================
-   15. EXPORT SYSTEM
+   19. PERSISTENT STORAGE
+===================================================== */
+
+function saveStorage() {
+
+    try {
+
+        const directory = path.dirname(
+            CONFIG.storageFile
+        );
+
+        fs.mkdirSync(directory, {
+            recursive: true
+        });
+
+        const data = {
+
+            system: "AI UNIVERSE KNOWLEDGE ENGINE",
+
+            version: CONFIG.version,
+
+            savedAt: new Date().toISOString(),
+
+            knowledge: Array.from(
+                knowledgeStore.values()
+            )
+
+        };
+
+        const temporaryFile =
+            CONFIG.storageFile +
+            "." +
+            crypto.randomBytes(4).toString("hex") +
+            ".tmp";
+
+        fs.writeFileSync(
+
+            temporaryFile,
+
+            JSON.stringify(data, null, 2),
+
+            "utf8"
+
+        );
+
+        fs.renameSync(
+            temporaryFile,
+            CONFIG.storageFile
+        );
+
+        storageAvailable = true;
+
+        lastStorageError = null;
+
+        return true;
+
+    }
+
+    catch (error) {
+
+        storageAvailable = false;
+
+        lastStorageError = error.message;
+
+        return false;
+
+    }
+
+}
+
+
+/* =====================================================
+   20. LOAD STORAGE
+===================================================== */
+
+function loadStorage() {
+
+    try {
+
+        if (!fs.existsSync(CONFIG.storageFile)) {
+
+            saveStorage();
+
+            return true;
+
+        }
+
+        const raw = fs.readFileSync(
+            CONFIG.storageFile,
+            "utf8"
+        );
+
+        const data = JSON.parse(raw);
+
+        if (
+            !data ||
+            !Array.isArray(data.knowledge)
+        ) {
+
+            throw new Error(
+                "Cấu trúc dữ liệu Knowledge không hợp lệ."
+            );
+
+        }
+
+        knowledgeStore.clear();
+
+        for (const item of data.knowledge.slice(
+            -CONFIG.maxKnowledge
+        )) {
+
+            try {
+
+                if (
+                    !item ||
+                    typeof item.id !== "string"
+                ) {
+                    continue;
+                }
+
+                const validated = validateKnowledge(item);
+
+                const record = {
+
+                    id: item.id,
+
+                    ...validated,
+
+                    verified: item.verified === true,
+
+                    verificationStatus:
+                        item.verified === true
+                            ? "verified"
+                            : "unverified",
+
+                    version: Math.max(
+                        1,
+                        Number(item.version) || 1
+                    ),
+
+                    history: Array.isArray(item.history)
+                        ? item.history.slice(-CONFIG.maxHistory)
+                        : [],
+
+                    createdAt: cleanDate(item.createdAt),
+
+                    updatedAt: cleanDate(item.updatedAt)
+
+                };
+
+                knowledgeStore.set(
+                    record.id,
+                    record
+                );
+
+            }
+
+            catch (_) {
+
+                // Bỏ qua bản ghi lỗi, giữ lại bản ghi hợp lệ.
+
+            }
+
+        }
+
+        storageAvailable = true;
+
+        lastStorageError = null;
+
+        return true;
+
+    }
+
+    catch (error) {
+
+        storageAvailable = false;
+
+        lastStorageError = error.message;
+
+        return false;
+
+    }
+
+}
+
+
+/* =====================================================
+   21. KNOWLEDGE STATUS
+===================================================== */
+
+function getKnowledgeStatus() {
+
+    return {
+
+        name: "AI UNIVERSE KNOWLEDGE ENGINE MAX",
+
+        version: CONFIG.version,
+
+        status: "online",
+
+        storage: "json_file",
+
+        storageAvailable,
+
+        storageFile: CONFIG.storageFile,
+
+        storageError: lastStorageError,
+
+        totalKnowledge: knowledgeStore.size,
+
+        maxKnowledge: CONFIG.maxKnowledge,
+
+        searchEngine: "keyword_relevance",
+
+        semanticSearch: false,
+
+        categories: Object.keys(CATEGORIES),
+
+        capabilities: getKnowledgeCapabilities()
+
+    };
+
+}
+
+
+/* =====================================================
+   22. CAPABILITIES
+===================================================== */
+
+function getKnowledgeCapabilities() {
+
+    return [
+
+        "knowledge_creation",
+
+        "knowledge_retrieval",
+
+        "knowledge_update",
+
+        "knowledge_deletion",
+
+        "knowledge_search",
+
+        "keyword_relevance",
+
+        "category_filtering",
+
+        "tag_filtering",
+
+        "source_filtering",
+
+        "verification_filtering",
+
+        "duplicate_detection",
+
+        "metadata_management",
+
+        "version_tracking",
+
+        "change_history",
+
+        "knowledge_verification",
+
+        "knowledge_export",
+
+        "knowledge_import",
+
+        "knowledge_statistics",
+
+        "persistent_json_storage",
+
+        "automatic_data_recovery",
+
+        "input_validation"
+
+    ];
+
+}
+
+
+/* =====================================================
+   23. EXPORT SYSTEM
 ===================================================== */
 
 module.exports = {
 
-    categories,
+    CONFIG,
+
+    CATEGORIES,
+
+    normalizeText,
+
+    cloneData,
+
+    generateId,
+
+    normalizeTags: cleanTags,
+
+    validateKnowledge,
 
     addKnowledge,
 
@@ -459,12 +1508,33 @@ module.exports = {
 
     listKnowledge,
 
-    searchKnowledge,
+    tokenize,
 
     calculateRelevance,
 
+    searchKnowledge,
+
+    verifyKnowledge,
+
+    unverifyKnowledge,
+
     getKnowledgeStats,
 
-    clearKnowledge
+    exportKnowledge,
+
+    importKnowledge,
+
+    clearKnowledge,
+
+    getKnowledgeStatus,
+
+    getKnowledgeCapabilities
 
 };
+
+
+/* =====================================================
+   24. INITIALIZE
+===================================================== */
+
+loadStorage();

@@ -3,32 +3,42 @@
 /* =====================================================
    AI UNIVERSE
    VERIFICATION ENGINE
-   Version 1.0.0
+   Version 2.0.0
 
-   Bộ kiểm tra và đánh giá độ tin cậy dữ liệu.
+   Chức năng:
+   - Kiểm tra cấu trúc dữ liệu.
+   - Kiểm tra nguồn tham khảo.
+   - Phát hiện nội dung tương tự.
+   - Phân tích văn bản.
+   - Đánh giá mức độ đầy đủ của dữ liệu.
+   - Kiểm tra tính nhất quán cơ bản.
+   - Lưu và quản lý báo cáo.
+   
+   Lưu ý:
+   Không tự xác nhận thông tin là sự thật.
 ===================================================== */
 
 const knowledge = require("./knowledge");
 
+
 /* =====================================================
-   1. CẤU HÌNH
+   1. CONFIGURATION
 ===================================================== */
 
 const CONFIG = {
     maxReports: 5000,
     maxTextLength: 20000,
     maxSimilarResults: 10,
-    minimumSimilarity: 0.2
+    minimumSimilarity: 0.2,
+    maxKeywords: 100,
+    maxReportLimit: 500
 };
-
-/* =====================================================
-   2. BỘ LƯU BÁO CÁO
-===================================================== */
 
 const verificationReports = new Map();
 
+
 /* =====================================================
-   3. TẠO ID
+   2. ID GENERATOR
 ===================================================== */
 
 function createId() {
@@ -40,8 +50,9 @@ function createId() {
     );
 }
 
+
 /* =====================================================
-   4. CHUẨN HÓA VĂN BẢN
+   3. TEXT NORMALIZATION
 ===================================================== */
 
 function normalizeText(text) {
@@ -55,8 +66,9 @@ function normalizeText(text) {
         .trim();
 }
 
+
 /* =====================================================
-   5. TÁCH TỪ KHÓA
+   4. KEYWORD EXTRACTION
 ===================================================== */
 
 function extractKeywords(text) {
@@ -66,8 +78,10 @@ function extractKeywords(text) {
         "la", "va", "cua", "cho", "voi",
         "trong", "mot", "nhung", "cac",
         "duoc", "co", "khong", "nay",
-        "do", "nay", "theo", "tu", "den",
-        "tai", "ve", "khi", "neu", "thi"
+        "do", "theo", "tu", "den",
+        "tai", "ve", "khi", "neu", "thi",
+        "ra", "vao", "tren", "duoi",
+        "cac", "nhu", "se", "da"
     ]);
 
     return [
@@ -79,11 +93,12 @@ function extractKeywords(text) {
                     !stopWords.has(word)
                 )
         )
-    ];
+    ].slice(0, CONFIG.maxKeywords);
 }
 
+
 /* =====================================================
-   6. TÍNH ĐỘ TƯƠNG ĐỒNG
+   5. SIMILARITY ENGINE
 ===================================================== */
 
 function calculateSimilarity(textA, textB) {
@@ -112,18 +127,36 @@ function calculateSimilarity(textA, textB) {
     );
 }
 
+
 /* =====================================================
-   7. KIỂM TRA CẤU TRÚC THÔNG TIN
+   6. STRUCTURE VALIDATION
 ===================================================== */
 
 function checkStructure(data = {}) {
     const issues = [];
 
-    if (!data.title || !String(data.title).trim()) {
+    if (
+        !data ||
+        typeof data !== "object" ||
+        Array.isArray(data)
+    ) {
+        return {
+            valid: false,
+            issues: ["Dữ liệu đầu vào không hợp lệ."]
+        };
+    }
+
+    if (
+        typeof data.title !== "string" ||
+        !data.title.trim()
+    ) {
         issues.push("Thiếu tiêu đề.");
     }
 
-    if (!data.content || !String(data.content).trim()) {
+    if (
+        typeof data.content !== "string" ||
+        !data.content.trim()
+    ) {
         issues.push("Thiếu nội dung.");
     }
 
@@ -141,7 +174,10 @@ function checkStructure(data = {}) {
         issues.push("Nội dung vượt quá giới hạn.");
     }
 
-    if (!data.category) {
+    if (
+        !data.category ||
+        !String(data.category).trim()
+    ) {
         issues.push("Chưa xác định danh mục.");
     }
 
@@ -151,17 +187,33 @@ function checkStructure(data = {}) {
     };
 }
 
+
 /* =====================================================
-   8. KIỂM TRA NGUỒN
+   7. SOURCE VALIDATION
 ===================================================== */
 
 function checkSource(data = {}) {
-    const source = String(data.source || "").trim();
+    const sources = [];
 
-    if (!source) {
+    if (typeof data.source === "string" && data.source.trim()) {
+        sources.push(data.source.trim());
+    }
+
+    if (Array.isArray(data.sources)) {
+        for (const source of data.sources) {
+            if (typeof source === "string" && source.trim()) {
+                sources.push(source.trim());
+            }
+        }
+    }
+
+    const uniqueSources = [...new Set(sources)];
+
+    if (!uniqueSources.length) {
         return {
             hasSource: false,
             status: "missing_source",
+            sources: [],
             message: "Thông tin chưa có nguồn tham khảo."
         };
     }
@@ -169,12 +221,35 @@ function checkSource(data = {}) {
     return {
         hasSource: true,
         status: "source_provided",
+        sources: uniqueSources,
+        sourceCount: uniqueSources.length,
         message: "Đã cung cấp thông tin nguồn."
     };
 }
 
+
 /* =====================================================
-   9. TÌM KIẾN THỨC TƯƠNG TỰ
+   8. KNOWLEDGE RETRIEVAL
+===================================================== */
+
+function getAllKnowledge() {
+    if (
+        !knowledge ||
+        typeof knowledge.listKnowledge !== "function"
+    ) {
+        return [];
+    }
+
+    const result = knowledge.listKnowledge({
+        limit: CONFIG.maxReports
+    });
+
+    return Array.isArray(result) ? result : [];
+}
+
+
+/* =====================================================
+   9. SIMILAR KNOWLEDGE DETECTION
 ===================================================== */
 
 function findSimilarKnowledge(data = {}) {
@@ -187,16 +262,10 @@ function findSimilarKnowledge(data = {}) {
         data.content || ""
     ].join(" ");
 
-    const allKnowledge = knowledge.listKnowledge({
-        limit: CONFIG.maxReports
-    });
-
-    if (!Array.isArray(allKnowledge)) {
-        return [];
-    }
+    const allKnowledge = getAllKnowledge();
 
     return allKnowledge
-        .filter(item => item.id !== data.id)
+        .filter(item => item && item.id !== data.id)
         .map(item => {
             const comparison = [
                 item.title || "",
@@ -222,11 +291,116 @@ function findSimilarKnowledge(data = {}) {
         .slice(0, CONFIG.maxSimilarResults);
 }
 
+
 /* =====================================================
-   10. KIỂM TRA KIẾN THỨC
+   10. BASIC CONSISTENCY CHECK
+===================================================== */
+
+function checkConsistency(data = {}) {
+    const warnings = [];
+
+    const title = normalizeText(data.title || "");
+    const content = normalizeText(data.content || "");
+
+    if (!content) {
+        return {
+            consistent: false,
+            warnings: ["Không có nội dung để kiểm tra."]
+        };
+    }
+
+    if (title && content && content.length < 10) {
+        warnings.push(
+            "Nội dung quá ngắn để đánh giá sự phù hợp với tiêu đề."
+        );
+    }
+
+    const titleWords = new Set(extractKeywords(title));
+    const contentWords = new Set(extractKeywords(content));
+
+    let matched = 0;
+
+    for (const word of titleWords) {
+        if (contentWords.has(word)) {
+            matched++;
+        }
+    }
+
+    const relevance = titleWords.size
+        ? Number((matched / titleWords.size).toFixed(4))
+        : null;
+
+    if (
+        relevance !== null &&
+        relevance < 0.2
+    ) {
+        warnings.push(
+            "Tiêu đề và nội dung có ít từ khóa chung."
+        );
+    }
+
+    return {
+        consistent: warnings.length === 0,
+        titleContentRelevance: relevance,
+        warnings
+    };
+}
+
+
+/* =====================================================
+   11. COMPLETENESS ASSESSMENT
+===================================================== */
+
+function assessCompleteness(data = {}) {
+    const checks = {
+        title: Boolean(
+            data.title &&
+            String(data.title).trim()
+        ),
+
+        content: Boolean(
+            data.content &&
+            String(data.content).trim()
+        ),
+
+        category: Boolean(
+            data.category &&
+            String(data.category).trim()
+        ),
+
+        source: checkSource(data).hasSource
+    };
+
+    const total = Object.keys(checks).length;
+
+    const completed = Object.values(checks)
+        .filter(Boolean).length;
+
+    return {
+        score: Math.round((completed / total) * 100),
+        completed,
+        total,
+        checks,
+        meaning: "Mức độ đầy đủ dữ liệu, không phải độ chính xác."
+    };
+}
+
+
+/* =====================================================
+   12. VERIFY KNOWLEDGE RECORD
 ===================================================== */
 
 function verifyKnowledgeRecord(id) {
+    if (
+        !knowledge ||
+        typeof knowledge.getKnowledge !== "function"
+    ) {
+        return {
+            success: false,
+            error: "Knowledge Engine không hỗ trợ truy xuất dữ liệu."
+        };
+    }
+
     const record = knowledge.getKnowledge(id);
 
     if (!record) {
@@ -239,12 +413,13 @@ function verifyKnowledgeRecord(id) {
     const structure = checkStructure(record);
     const source = checkSource(record);
     const similar = findSimilarKnowledge(record);
+    const consistency = checkConsistency(record);
+    const completeness = assessCompleteness(record);
 
-    const warnings = [];
-
-    if (!structure.valid) {
-        warnings.push(...structure.issues);
-    }
+    const warnings = [
+        ...structure.issues,
+        ...consistency.warnings
+    ];
 
     if (!source.hasSource) {
         warnings.push(source.message);
@@ -264,6 +439,8 @@ function verifyKnowledgeRecord(id) {
         status = "needs_source";
     } else if (similar.length > 0) {
         status = "possible_duplicate";
+    } else if (!consistency.consistent) {
+        status = "consistency_warning";
     } else {
         status = "structurally_valid";
     }
@@ -276,16 +453,17 @@ function verifyKnowledgeRecord(id) {
 
         structure,
         source,
-
         similarKnowledge: similar,
+        consistency,
+        completeness,
 
         warnings,
 
         checkedAt: new Date().toISOString(),
 
         note:
-            "Kết quả chỉ đánh giá cấu trúc và sự tương đồng. " +
-            "Không chứng minh thông tin là sự thật."
+            "Báo cáo đánh giá cấu trúc, nguồn, mức độ đầy đủ " +
+            "và sự tương đồng. Không chứng minh thông tin là sự thật."
     };
 
     saveReport(report);
@@ -296,8 +474,9 @@ function verifyKnowledgeRecord(id) {
     };
 }
 
+
 /* =====================================================
-   11. KIỂM TRA VĂN BẢN TỰ DO
+   13. FREE TEXT ANALYSIS
 ===================================================== */
 
 function checkText(text) {
@@ -319,27 +498,119 @@ function checkText(text) {
 
     const keywords = extractKeywords(content);
 
+    const numbers = content.match(
+        /-?\d+(?:[.,]\d+)?/g
+    ) || [];
+
+    const hasUrl = /https?:\/\/\S+/i.test(content);
+
+    const hasCitation = /\[[^\]]+\]|\([^)]*,\s*\d{4}\)/.test(
+        content
+    );
+
     return {
         success: true,
 
         length: content.length,
 
+        wordCount: content.split(/\s+/).length,
+
         keywordCount: keywords.length,
 
         keywords: keywords.slice(0, 50),
 
+        numberCount: numbers.length,
+
+        numbers: numbers.slice(0, 50),
+
+        hasUrl,
+        hasCitation,
+
         hasContent: true,
 
+        verificationStatus: "not_fact_checked",
+
         warning:
-            "Chưa có nguồn tham khảo để xác minh tính chính xác."
+            "Phân tích văn bản không đồng nghĩa với xác minh tính chính xác."
     };
 }
 
+
 /* =====================================================
-   12. LƯU BÁO CÁO
+   14. UNIFIED VERIFICATION
+===================================================== */
+
+function verifyData(data = {}) {
+    const structure = checkStructure(data);
+    const source = checkSource(data);
+    const consistency = checkConsistency(data);
+    const completeness = assessCompleteness(data);
+    const similar = findSimilarKnowledge(data);
+
+    const warnings = [
+        ...structure.issues,
+        ...consistency.warnings
+    ];
+
+    if (!source.hasSource) {
+        warnings.push(source.message);
+    }
+
+    if (similar.length) {
+        warnings.push(
+            "Có thể tồn tại dữ liệu trùng lặp."
+        );
+    }
+
+    let status = "needs_human_review";
+
+    if (!structure.valid) {
+        status = "invalid_structure";
+    } else if (!source.hasSource) {
+        status = "needs_source";
+    } else if (similar.length) {
+        status = "possible_duplicate";
+    } else if (!consistency.consistent) {
+        status = "consistency_warning";
+    } else {
+        status = "structurally_valid";
+    }
+
+    const report = {
+        id: createId(),
+        status,
+        structure,
+        source,
+        consistency,
+        completeness,
+        similarKnowledge: similar,
+        warnings,
+        checkedAt: new Date().toISOString(),
+
+        factualAccuracy: "not_verified",
+
+        note:
+            "Hệ thống chưa thực hiện đối chiếu với nguồn độc lập."
+    };
+
+    saveReport(report);
+
+    return {
+        success: true,
+        report
+    };
+}
+
+
+/* =====================================================
+   15. REPORT STORAGE
 ===================================================== */
 
 function saveReport(report) {
+    if (!report || !report.id) {
+        throw new Error("Báo cáo không hợp lệ.");
+    }
+
     if (verificationReports.size >= CONFIG.maxReports) {
         const oldestId =
             verificationReports.keys().next().value;
@@ -352,16 +623,18 @@ function saveReport(report) {
     return report;
 }
 
+
 /* =====================================================
-   13. LẤY BÁO CÁO
+   16. GET REPORT
 ===================================================== */
 
 function getVerificationReport(id) {
     return verificationReports.get(id) || null;
 }
 
+
 /* =====================================================
-   14. DANH SÁCH BÁO CÁO
+   17. LIST REPORTS
 ===================================================== */
 
 function listVerificationReports(options = {}) {
@@ -369,7 +642,7 @@ function listVerificationReports(options = {}) {
         1,
         Math.min(
             Number(options.limit) || 50,
-            500
+            CONFIG.maxReportLimit
         )
     );
 
@@ -383,6 +656,12 @@ function listVerificationReports(options = {}) {
         );
     }
 
+    if (options.knowledgeId) {
+        reports = reports.filter(
+            item => item.knowledgeId === options.knowledgeId
+        );
+    }
+
     return reports
         .sort((a, b) =>
             new Date(b.checkedAt) -
@@ -391,8 +670,9 @@ function listVerificationReports(options = {}) {
         .slice(0, limit);
 }
 
+
 /* =====================================================
-   15. THỐNG KÊ
+   18. STATISTICS
 ===================================================== */
 
 function getVerificationStats() {
@@ -407,6 +687,7 @@ function getVerificationStats() {
         needsSource: 0,
         possibleDuplicate: 0,
         structurallyValid: 0,
+        consistencyWarning: 0,
         needsHumanReview: 0
     };
 
@@ -428,6 +709,10 @@ function getVerificationStats() {
                 stats.structurallyValid++;
                 break;
 
+            case "consistency_warning":
+                stats.consistencyWarning++;
+                break;
+
             default:
                 stats.needsHumanReview++;
         }
@@ -436,15 +721,16 @@ function getVerificationStats() {
     return stats;
 }
 
+
 /* =====================================================
-   16. TRẠNG THÁI HỆ THỐNG
+   19. SYSTEM STATUS
 ===================================================== */
 
 function getVerificationStatus() {
     return {
         name: "AI UNIVERSE Verification Engine",
 
-        version: "1.0.0",
+        version: "2.0.0",
 
         active: true,
 
@@ -452,6 +738,8 @@ function getVerificationStatus() {
             structureChecking: true,
             sourceChecking: true,
             similarityDetection: true,
+            consistencyChecking: true,
+            completenessAssessment: true,
             reportStorage: true,
             textAnalysis: true,
 
@@ -465,13 +753,19 @@ function getVerificationStatus() {
     };
 }
 
+
 /* =====================================================
-   17. XÓA BÁO CÁO
+   20. DELETE REPORT
 ===================================================== */
 
 function deleteVerificationReport(id) {
     return verificationReports.delete(id);
 }
+
+
+/* =====================================================
+   21. CLEAR REPORTS
+===================================================== */
 
 function clearVerificationReports() {
     const deleted = verificationReports.size;
@@ -484,27 +778,32 @@ function clearVerificationReports() {
     };
 }
 
+
 /* =====================================================
-   18. EXPORT
+   22. EXPORT
 ===================================================== */
 
 module.exports = {
+    // API cũ
     verifyKnowledgeRecord,
-
     checkText,
-
     checkStructure,
     checkSource,
-
     findSimilarKnowledge,
     calculateSimilarity,
-
     getVerificationReport,
     listVerificationReports,
-
     getVerificationStats,
     getVerificationStatus,
-
     deleteVerificationReport,
-    clearVerificationReports
+    clearVerificationReports,
+
+    // API mới
+    checkConsistency,
+    assessCompleteness,
+    verifyData,
+    saveReport,
+
+    // Configuration
+    CONFIG
 };
