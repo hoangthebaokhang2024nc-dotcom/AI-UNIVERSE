@@ -1,0 +1,569 @@
+"use strict";
+
+/* =====================================================
+   AI UNIVERSE - SYSTEM MONITOR
+   Bộ giám sát hệ thống
+   Version: 1.0.0
+===================================================== */
+
+const os = require("os");
+const crypto = require("crypto");
+
+/* =====================================================
+   1. CẤU HÌNH
+===================================================== */
+
+const CONFIG = {
+    MAX_METRICS: 2000,
+    MAX_LOGS: 2000,
+    MAX_MODULES: 200,
+    MAX_REQUEST_HISTORY: 1000
+};
+
+const SYSTEM_STATUS = {
+    HEALTHY: "healthy",
+    WARNING: "warning",
+    CRITICAL: "critical",
+    UNKNOWN: "unknown"
+};
+
+/* =====================================================
+   2. BỘ LƯU TRỮ
+===================================================== */
+
+const metrics = [];
+const monitorLogs = [];
+const moduleStatuses = new Map();
+const requestHistory = [];
+
+const startedAt = Date.now();
+
+let totalRequests = 0;
+let successfulRequests = 0;
+let failedRequests = 0;
+
+/* =====================================================
+   3. TIỆN ÍCH
+===================================================== */
+
+function generateId() {
+    return `monitor_${crypto.randomUUID()}`;
+}
+
+function timestamp() {
+    return new Date().toISOString();
+}
+
+function cloneData(data) {
+    if (data === undefined) return null;
+
+    return JSON.parse(JSON.stringify(data));
+}
+
+function addLog(action, details = {}) {
+    monitorLogs.unshift({
+        id: generateId(),
+        action,
+        details,
+        timestamp: timestamp()
+    });
+
+    if (monitorLogs.length > CONFIG.MAX_LOGS) {
+        monitorLogs.pop();
+    }
+}
+
+function round(value, decimals = 2) {
+    const factor = Math.pow(10, decimals);
+
+    return Math.round(value * factor) / factor;
+}
+
+/* =====================================================
+   4. THÔNG TIN MÁY CHỦ
+===================================================== */
+
+function getHostInfo() {
+    return {
+        hostname: os.hostname(),
+        platform: os.platform(),
+        architecture: os.arch(),
+        operatingSystem: os.type(),
+        release: os.release(),
+
+        cpu: {
+            model: os.cpus()[0]?.model || "Unknown",
+            cores: os.cpus().length,
+            speedMHz: os.cpus()[0]?.speed || 0
+        },
+
+        memory: {
+            totalBytes: os.totalmem(),
+            freeBytes: os.freemem(),
+            usedBytes: os.totalmem() - os.freemem()
+        },
+
+        nodeVersion: process.version,
+        processId: process.pid
+    };
+}
+
+/* =====================================================
+   5. ĐO TÌNH TRẠNG RAM
+===================================================== */
+
+function getMemoryUsage() {
+    const total = os.totalmem();
+    const free = os.freemem();
+    const used = total - free;
+
+    const processMemory = process.memoryUsage();
+
+    return {
+        system: {
+            totalBytes: total,
+            usedBytes: used,
+            freeBytes: free,
+            usagePercent: round((used / total) * 100)
+        },
+
+        process: {
+            rssBytes: processMemory.rss,
+            heapTotalBytes: processMemory.heapTotal,
+            heapUsedBytes: processMemory.heapUsed,
+            externalBytes: processMemory.external,
+            arrayBuffersBytes: processMemory.arrayBuffers
+        }
+    };
+}
+
+/* =====================================================
+   6. ƯỚC TÍNH TẢI CPU
+===================================================== */
+
+function getCpuUsage() {
+    const cpus = os.cpus();
+
+    let totalIdle = 0;
+    let totalTime = 0;
+
+    for (const cpu of cpus) {
+        const times = cpu.times;
+
+        totalIdle += times.idle;
+
+        totalTime +=
+            times.user +
+            times.nice +
+            times.sys +
+            times.irq +
+            times.idle;
+    }
+
+    const usage = totalTime > 0
+        ? 100 - (totalIdle / totalTime) * 100
+        : 0;
+
+    return {
+        cores: cpus.length,
+        estimatedUsagePercent: round(usage),
+        loadAverage: os.loadavg().map(value => round(value))
+    };
+}
+
+/* =====================================================
+   7. THỜI GIAN HOẠT ĐỘNG
+===================================================== */
+
+function getUptime() {
+    const uptimeSeconds = Math.floor(
+        (Date.now() - startedAt) / 1000
+    );
+
+    return {
+        seconds: uptimeSeconds,
+        minutes: round(uptimeSeconds / 60),
+        hours: round(uptimeSeconds / 3600, 3),
+        startedAt: new Date(startedAt).toISOString()
+    };
+}
+
+/* =====================================================
+   8. GHI NHẬN METRIC
+===================================================== */
+
+function recordMetric({
+    name,
+    value,
+    unit = "",
+    category = "general"
+} = {}) {
+    if (!name || typeof name !== "string") {
+        throw new Error("Tên metric không hợp lệ.");
+    }
+
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+        throw new Error("Giá trị metric không hợp lệ.");
+    }
+
+    const metric = {
+        id: generateId(),
+        name,
+        value,
+        unit,
+        category,
+        timestamp: timestamp()
+    };
+
+    metrics.unshift(metric);
+
+    if (metrics.length > CONFIG.MAX_METRICS) {
+        metrics.pop();
+    }
+
+    return cloneData(metric);
+}
+
+/* =====================================================
+   9. LẤY METRIC
+===================================================== */
+
+function getMetrics({
+    name = null,
+    category = null,
+    limit = 100
+} = {}) {
+    return metrics
+        .filter(metric => {
+            if (name && metric.name !== name) return false;
+            if (category && metric.category !== category) return false;
+
+            return true;
+        })
+        .slice(0, Math.max(1, Math.min(limit, CONFIG.MAX_METRICS)))
+        .map(cloneData);
+}
+
+/* =====================================================
+   10. GHI NHẬN YÊU CẦU
+===================================================== */
+
+function recordRequest({
+    requestId = generateId(),
+    duration = 0,
+    success = true,
+    module = "general"
+} = {}) {
+    if (typeof duration !== "number" || duration < 0) {
+        throw new Error("Thời gian xử lý không hợp lệ.");
+    }
+
+    totalRequests++;
+
+    if (success) {
+        successfulRequests++;
+    } else {
+        failedRequests++;
+    }
+
+    const record = {
+        requestId,
+        duration,
+        success: Boolean(success),
+        module,
+        timestamp: timestamp()
+    };
+
+    requestHistory.unshift(record);
+
+    if (requestHistory.length > CONFIG.MAX_REQUEST_HISTORY) {
+        requestHistory.pop();
+    }
+
+    recordMetric({
+        name: "request_duration",
+        value: duration,
+        unit: "ms",
+        category: "performance"
+    });
+
+    addLog("REQUEST_RECORDED", {
+        requestId,
+        duration,
+        success,
+        module
+    });
+
+    return cloneData(record);
+}
+
+/* =====================================================
+   11. THỐNG KÊ YÊU CẦU
+===================================================== */
+
+function getRequestStats() {
+    const durations = requestHistory.map(item => item.duration);
+
+    const averageDuration = durations.length
+        ? durations.reduce((sum, value) => sum + value, 0) /
+          durations.length
+        : 0;
+
+    return {
+        totalRequests,
+        successfulRequests,
+        failedRequests,
+
+        successRate: totalRequests
+            ? round((successfulRequests / totalRequests) * 100)
+            : 0,
+
+        failureRate: totalRequests
+            ? round((failedRequests / totalRequests) * 100)
+            : 0,
+
+        averageDurationMs: round(averageDuration)
+    };
+}
+
+/* =====================================================
+   12. ĐĂNG KÝ MODULE GIÁM SÁT
+===================================================== */
+
+function registerModule(name) {
+    if (!name || typeof name !== "string") {
+        throw new Error("Tên module không hợp lệ.");
+    }
+
+    if (!moduleStatuses.has(name) &&
+        moduleStatuses.size >= CONFIG.MAX_MODULES) {
+        throw new Error("Đã đạt giới hạn module.");
+    }
+
+    const existing = moduleStatuses.get(name);
+
+    const record = {
+        name,
+        status: "unknown",
+        lastCheckedAt: null,
+        registeredAt: existing?.registeredAt || timestamp(),
+        error: null
+    };
+
+    moduleStatuses.set(name, record);
+
+    addLog("MODULE_REGISTERED", {
+        module: name
+    });
+
+    return cloneData(record);
+}
+
+/* =====================================================
+   13. CẬP NHẬT TÌNH TRẠNG MODULE
+===================================================== */
+
+function updateModuleStatus(name, status, error = null) {
+    const allowedStatuses = [
+        "healthy",
+        "warning",
+        "error",
+        "offline",
+        "unknown"
+    ];
+
+    if (!moduleStatuses.has(name)) {
+        throw new Error("Module chưa được đăng ký.");
+    }
+
+    if (!allowedStatuses.includes(status)) {
+        throw new Error("Trạng thái module không hợp lệ.");
+    }
+
+    const module = moduleStatuses.get(name);
+
+    module.status = status;
+    module.lastCheckedAt = timestamp();
+    module.error = error;
+
+    addLog("MODULE_STATUS_UPDATED", {
+        module: name,
+        status,
+        error
+    });
+
+    return cloneData(module);
+}
+
+/* =====================================================
+   14. LẤY TÌNH TRẠNG MODULE
+===================================================== */
+
+function getModuleStatuses() {
+    return Array.from(moduleStatuses.values()).map(cloneData);
+}
+
+/* =====================================================
+   15. ĐÁNH GIÁ SỨC KHỎE HỆ THỐNG
+===================================================== */
+
+function getSystemHealth() {
+    const memory = getMemoryUsage();
+    const cpu = getCpuUsage();
+
+    const memoryUsage = memory.system.usagePercent;
+    const cpuUsage = cpu.estimatedUsagePercent;
+
+    let status = SYSTEM_STATUS.HEALTHY;
+    const warnings = [];
+
+    if (memoryUsage >= 90) {
+        status = SYSTEM_STATUS.CRITICAL;
+        warnings.push("RAM hệ thống đang sử dụng ở mức rất cao.");
+    } else if (memoryUsage >= 80) {
+        status = SYSTEM_STATUS.WARNING;
+        warnings.push("RAM hệ thống đang sử dụng ở mức cao.");
+    }
+
+    if (cpuUsage >= 95) {
+        status = SYSTEM_STATUS.CRITICAL;
+        warnings.push("Tải CPU ước tính đang ở mức rất cao.");
+    } else if (cpuUsage >= 85 && status !== SYSTEM_STATUS.CRITICAL) {
+        status = SYSTEM_STATUS.WARNING;
+        warnings.push("Tải CPU ước tính đang ở mức cao.");
+    }
+
+    const modules = Array.from(moduleStatuses.values());
+
+    const failedModules = modules.filter(
+        item => item.status === "error" ||
+                item.status === "offline"
+    );
+
+    if (failedModules.length > 0) {
+        if (status === SYSTEM_STATUS.HEALTHY) {
+            status = SYSTEM_STATUS.WARNING;
+        }
+
+        warnings.push(
+            `${failedModules.length} module đang gặp vấn đề.`
+        );
+    }
+
+    return {
+        status,
+        checkedAt: timestamp(),
+        warnings,
+        memoryUsagePercent: memoryUsage,
+        cpuUsagePercent: cpuUsage,
+        registeredModules: modules.length,
+        problematicModules: failedModules.length
+    };
+}
+
+/* =====================================================
+   16. BẢN TỔNG QUAN HỆ THỐNG
+===================================================== */
+
+function getSystemOverview() {
+    return {
+        name: "AI UNIVERSE",
+        status: getSystemHealth(),
+        host: getHostInfo(),
+        memory: getMemoryUsage(),
+        cpu: getCpuUsage(),
+        uptime: getUptime(),
+        requests: getRequestStats(),
+        modules: getModuleStatuses()
+    };
+}
+
+/* =====================================================
+   17. NHẬT KÝ
+===================================================== */
+
+function getMonitorLogs(limit = 100) {
+    return monitorLogs
+        .slice(0, Math.max(1, Math.min(limit, CONFIG.MAX_LOGS)))
+        .map(cloneData);
+}
+
+/* =====================================================
+   18. THỐNG KÊ GIÁM SÁT
+===================================================== */
+
+function getMonitorStats() {
+    return {
+        totalMetrics: metrics.length,
+        totalLogs: monitorLogs.length,
+        registeredModules: moduleStatuses.size,
+        totalRequests,
+        uptimeSeconds: getUptime().seconds
+    };
+}
+
+/* =====================================================
+   19. TRẠNG THÁI MONITOR
+===================================================== */
+
+function getMonitorStatus() {
+    return {
+        name: "AI UNIVERSE System Monitor",
+        version: "1.0.0",
+        status: "ready",
+        storage: "in-memory",
+        automaticMonitoring: false,
+        hostMonitoring: true,
+        stats: getMonitorStats()
+    };
+}
+
+/* =====================================================
+   20. XÓA LỊCH SỬ
+===================================================== */
+
+function clearMonitorHistory() {
+    metrics.length = 0;
+    monitorLogs.length = 0;
+    requestHistory.length = 0;
+
+    totalRequests = 0;
+    successfulRequests = 0;
+    failedRequests = 0;
+
+    addLog("MONITOR_HISTORY_CLEARED");
+
+    return true;
+}
+
+/* =====================================================
+   21. EXPORT
+===================================================== */
+
+module.exports = {
+    SYSTEM_STATUS,
+
+    getHostInfo,
+    getMemoryUsage,
+    getCpuUsage,
+    getUptime,
+
+    recordMetric,
+    getMetrics,
+
+    recordRequest,
+    getRequestStats,
+
+    registerModule,
+    updateModuleStatus,
+    getModuleStatuses,
+
+    getSystemHealth,
+    getSystemOverview,
+
+    getMonitorLogs,
+    getMonitorStats,
+    getMonitorStatus,
+
+    clearMonitorHistory
+};

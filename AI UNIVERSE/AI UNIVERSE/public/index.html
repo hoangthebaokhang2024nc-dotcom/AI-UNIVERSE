@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>AI UNIVERSE</title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">✦</div>
+            <div>
+                <h2>AI UNIVERSE</h2>
+                <span>Unified Intelligence</span>
+            </div>
+        </div>
+
+        <button class="new-chat" id="newChat">
+            <span>＋</span>
+            Cuộc trò chuyện mới
+        </button>
+
+        <div class="sidebar-section">
+            <p class="section-title">KHÔNG GIAN LÀM VIỆC</p>
+
+            <button class="side-item active" data-mode="auto">
+                <span>✧</span> AI tự động
+            </button>
+
+            <button class="side-item" data-mode="reasoning">
+                <span>∑</span> Toán học & Suy luận
+            </button>
+
+            <button class="side-item" data-mode="writing">
+                <span>✎</span> Văn học & Sáng tạo
+            </button>
+
+            <button class="side-item" data-mode="coding">
+                <span>⌘</span> Lập trình
+            </button>
+
+            <button class="side-item" data-mode="research">
+                <span>⌕</span> Nghiên cứu
+            </button>
+
+            <button class="side-item" data-mode="document">
+                <span>▤</span> Tài liệu
+            </button>
+
+            <button class="side-item" data-mode="media">
+                <span>◈</span> Sáng tạo đa phương tiện
+            </button>
+        </div>
+
+        <div class="sidebar-section history-section">
+            <p class="section-title">LỊCH SỬ</p>
+            <div class="history-list" id="historyList">
+                <p class="empty-history">Chưa có cuộc trò chuyện</p>
+            </div>
+        </div>
+
+        <div class="sidebar-bottom">
+            <button class="side-item" id="settingsButton">
+                <span>⚙</span> Cài đặt
+            </button>
+        </div>
+
+    </aside>
+
+
+    <!-- MAIN -->
+    <main class="main">
+
+        <header class="topbar">
+
+            <div class="current-mode" id="currentMode">
+                ✧ AI tự động
+            </div>
+
+            <div class="topbar-right">
+                <div class="status">
+                    <span class="status-dot"></span>
+                    Hệ thống sẵn sàng
+                </div>
+            </div>
+
+        </header>
+
+
+        <!-- CHAT AREA -->
+        <section class="chat-area" id="chatArea">
+
+            <div class="welcome" id="welcome">
+
+                <div class="welcome-symbol">✦</div>
+
+                <h1>AI UNIVERSE</h1>
+
+                <p>
+                    Một trí tuệ thống nhất, kết hợp nhiều năng lực
+                    để hỗ trợ học tập, nghiên cứu và sáng tạo.
+                </p>
+
+                <div class="suggestions">
+
+                    <button class="suggestion" data-prompt="Giải thích cho tôi một bài toán khó">
+                        <span>∑</span>
+                        <div>
+                            <strong>Toán học</strong>
+                            <small>Giải toán và suy luận logic</small>
+                        </div>
+                    </button>
+
+                    <button class="suggestion" data-prompt="Hãy giúp tôi phân tích một tác phẩm văn học">
+                        <span>✎</span>
+                        <div>
+                            <strong>Văn học</strong>
+                            <small>Phân tích và sáng tác</small>
+                        </div>
+                    </button>
+
+                    <button class="suggestion" data-prompt="Hãy giúp tôi xây dựng một website">
+                        <span>⌘</span>
+                        <div>
+                            <strong>Lập trình</strong>
+                            <small>Viết code và xây dựng ứng dụng</small>
+                        </div>
+                    </button>
+
+                    <button class="suggestion" data-prompt="Hãy giúp tôi nghiên cứu một chủ đề">
+                        <span>⌕</span>
+                        <div>
+                            <strong>Nghiên cứu</strong>
+                            <small>Phân tích và tổng hợp kiến thức</small>
+                        </div>
+                    </button>
+
+                </div>
+
+            </div>
+
+            <div class="messages" id="messages"></div>
+
+        </section>
+
+
+        <!-- COMPOSER -->
+        <section class="composer-area">
+
+            <div class="composer">
+
+                <textarea
+                    id="messageInput"
+                    placeholder="Hãy đặt câu hỏi cho AI UNIVERSE..."
+                    rows="1"
+                ></textarea>
+
+                <div class="composer-tools">
+
+                    <div class="left-tools">
+
+                        <button class="tool-button" id="attachButton" title="Đính kèm tệp">
+                            ＋
+                        </button>
+
+                        <input
+                            type="file"
+                            id="fileInput"
+                            hidden
+                            accept=".pdf,.txt,.doc,.docx,.png,.jpg,.jpeg"
+                        >
+
+                        <span id="selectedFile"></span>
+
+                    </div>
+
+                    <button class="send-button" id="sendButton">
+                        ↑
+                    </button>
+
+                </div>
+
+            </div>
+
+            <p class="disclaimer">
+                AI UNIVERSE có thể mắc lỗi. Hãy kiểm tra thông tin quan trọng.
+            </p>
+
+        </section>
+
+    </main>
+
+</div>
+
+
+<!-- JAVASCRIPT -->
+<script src="app.js"></script>
+
+</body>
+</html>
